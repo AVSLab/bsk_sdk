@@ -44,11 +44,11 @@ jobs:
       matrix:
         # Python 3.9 is available through setup-python on Ubuntu 24.04.
         os: [ubuntu-24.04, macos-latest, windows-latest]
-        python: ["3.9", "3.14"]
+        python: ["3.9", "3.15"]
         include:
           - python: "3.9"
             python_label: "MIN Python"
-          - python: "3.14"
+          - python: "3.15"
             python_label: "MAX Python"
 
     steps:
@@ -113,11 +113,11 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-latest, windows-latest]
-        python: ["3.9", "3.14"]
+        python: ["3.9", "3.15"]
         include:
           - python: "3.9"
             python_label: "MIN Python"
-          - python: "3.14"
+          - python: "3.15"
             python_label: "MAX Python"
 
     steps:
@@ -151,11 +151,11 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-latest, windows-latest]
-        python: ["3.9", "3.14"]
+        python: ["3.9", "3.15"]
         include:
           - python: "3.9"
             python_label: "MIN Python"
-          - python: "3.14"
+          - python: "3.15"
             python_label: "MAX Python"
 
     steps:
@@ -242,11 +242,11 @@ jobs:
 
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.14"
+          python-version: "3.15"
 
       - uses: actions/download-artifact@v7
         with:
-          name: wheel-ubuntu-24.04-py3.14
+          name: wheel-ubuntu-24.04-py3.15
           path: dist
 
       - name: Install SDK wheel and read BSK version
