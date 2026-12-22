@@ -32,26 +32,26 @@ custom-atm-extension/
 Run the following commands from the root of the `bsk-sdk` repository. Running
 the import checks from this example directory would put the unbuilt
 `custom_atm` source package ahead of the installed wheel on Python's import
-path.
+path. These commands build the SDK locally and install the matching
+Basilisk release from PyPI. For an alpha or beta build, follow the
+[nightly installation instructions](../../README.md#building-and-testing).
 
 ```bash
 python -m pip install build scikit-build-core
+python tools/sync_all.py
 python -m build --wheel -o sdk-dist .
 python -m pip install --force-reinstall sdk-dist/bsk_sdk-*.whl
 rustc --version  # Rust 1.89 or newer; install with https://rustup.rs/
 python -c "import bsk_sdk; print('Rust:', bsk_sdk.rust_minimum_version()); print('bsk-* crates:', bsk_sdk.rust_support_crate_version())"
-# For a published SDK/BSK release:
-python -c "import bsk_sdk, subprocess, sys; subprocess.run([sys.executable, '-m', 'pip', 'install', f'bsk[all]=={bsk_sdk.bsk_version()}'], check=True)"
-# For an alpha or beta SDK whose BSK wheel is on the nightly index instead:
-python -m pip install --pre --index-url https://avslab.github.io/basilisk/nightly/ --extra-index-url https://pypi.org/simple/ "bsk[all]"
+python -m pip install "bsk[all]==$(python -c 'import bsk_sdk; print(bsk_sdk.bsk_version())')"
 python -c "import Basilisk, bsk_sdk; print('Basilisk:', Basilisk.__version__); print('SDK synced from:', bsk_sdk.bsk_version())"
 python -m build --wheel --no-isolation -o extension-dist \
   -Cbuild-dir=extension-build examples/custom-atm-extension
 ```
 
-These commands deliberately install the SDK wheel built from the current
-checkout. A standalone extension targeting a published release can instead
-install the matching `bsk-sdk==2.X.Y` package.
+The `--no-isolation` flag makes the extension build use the SDK wheel you just
+installed. For Basilisk 2.13.0, Cargo fetches the Rust support crates from the
+`v2.13.0` tag in the Basilisk repository.
 
 ## Testing
 

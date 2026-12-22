@@ -13,11 +13,15 @@ CMake project.
 
 ## Quick start
 
+Install the SDK and Basilisk at the same version. Basilisk 2.13.0 supports
+CPython 3.9 through 3.15.
+
 ```bash
-pip install bsk-sdk
+python -m pip install "bsk-sdk==2.13.0" "bsk==2.13.0"
 ```
 
-Then in your extension's `CMakeLists.txt`:
+Configure the module in your extension's `CMakeLists.txt`. Rebuild native
+extension wheels when you change Basilisk versions.
 
 ```cmake
 find_package(bsk-sdk CONFIG REQUIRED)
@@ -56,10 +60,10 @@ Record that release in the wheel metadata and generate a package-level guard:
 
 ```toml
 [build-system]
-requires = ["bsk-sdk==2.X.Y", "bsk==2.X.Y"]
+requires = ["bsk-sdk==2.13.0", "bsk==2.13.0"]
 
 [project]
-dependencies = ["bsk==2.X.Y"]
+dependencies = ["bsk==2.13.0"]
 ```
 
 ```cmake
@@ -187,24 +191,32 @@ python -m pip install --force-reinstall dist/*.whl
 python -m pytest tests -v
 ```
 
-To test the examples, first install the Basilisk version reported by
-`bsk_sdk.bsk_version()`. Then build and install the example extension wheel and
-run every test collected under `examples`. The bundled example contains a Rust
-module, so install Rust 1.89 or newer with [rustup](https://rustup.rs/) first:
+For a release build, install Basilisk from PyPI at the exact version reported
+by the locally built SDK.
+
+```bash
+python -m pip install "bsk[all]==$(python -c 'import bsk_sdk; print(bsk_sdk.bsk_version())')"
+```
+
+For an alpha or beta build from the matching nightly source, use the nightly
+index instead.
+
+```bash
+python -m pip install --pre --index-url https://avslab.github.io/basilisk/nightly/ --extra-index-url https://pypi.org/simple/ "bsk[all]"
+```
+
+After choosing one of these installs, build and test the example extension.
+Its Rust module requires Rust 1.89 or newer, available from [rustup](https://rustup.rs/).
 
 ```bash
 python -m pip install build scikit-build-core pytest
-# For a published SDK/BSK release:
-python -c "import bsk_sdk, subprocess, sys; subprocess.run([sys.executable, '-m', 'pip', 'install', f'bsk[all]=={bsk_sdk.bsk_version()}'], check=True)"
-# For an alpha or beta SDK whose BSK wheel is on the nightly index instead:
-python -m pip install --pre --index-url https://avslab.github.io/basilisk/nightly/ --extra-index-url https://pypi.org/simple/ "bsk[all]"
 python -c "import Basilisk, bsk_sdk; print('Basilisk:', Basilisk.__version__); print('SDK synced from:', bsk_sdk.bsk_version())"
 python -m build --wheel --no-isolation -o extension-dist \
   -Cbuild-dir=extension-build examples/custom-atm-extension
 python -m pip install extension-dist/*.whl
 python -c "import Basilisk, numba, custom_atm; from custom_atm import numbaAtmosphere, rustAtmosphere"
 python -m pytest examples -v
-BSK_CMSG_DIRS="$(python -c 'import bsk_sdk; print(bsk_sdk.c_msg_interface_dir())'):$(pwd)/extension-build/autoSource/cMsgCInterface" \
+BSK_CMSG_DIRS="$(python -c 'import bsk_sdk; print(bsk_sdk.c_msg_interface_dir())'):$(pwd)/examples/custom-atm-extension/extension-build/autoSource/cMsgCInterface" \
 BSK_SRC_ROOT="$(python -c 'import bsk_sdk; print(bsk_sdk.include_dir())')/Basilisk" \
   cargo test --manifest-path examples/custom-atm-extension/Cargo.toml --workspace --locked
 ```
@@ -333,7 +345,7 @@ example's build-time `bsk-sdk` and `bsk` requirements and its runtime `bsk`
 requirement to that version. It also selects the Rust support source:
 
 - final and release-candidate versions use the matching immutable Basilisk
-  Git tag, such as `v2.12.0`;
+  Git tag, such as `v2.13.0`;
 - development versions use direct paths to the checkout passed through
   `--basilisk-root`.
 
@@ -374,8 +386,8 @@ extension wheel does not require Rust or the Basilisk source.
 
 ## Versioning
 
-The `bsk-sdk` package version tracks the Basilisk version it was synced from
-(e.g. `bsk-sdk==2.9.1` contains headers from Basilisk `v2.9.1`).
+The `bsk-sdk` package version tracks the Basilisk version it was synced from.
+For example, `bsk-sdk==2.13.0` contains headers from Basilisk `v2.13.0`.
 
 At CMake configure time, the SDK checks that the installed Basilisk version
 matches and errors out on a mismatch. This prevents silent ABI
