@@ -87,6 +87,103 @@ The dependency metadata helps pip preserve a compatible environment. The guard
 also catches a later forced upgrade or other environment change before native
 code is loaded, and reports how to install the expected BSK version.
 
+## Sharing messages across extension wheels
+
+Give each shared message one owner. In the
+[three-wheel example](examples/shared-messages/README.md), `common_messages`
+exports a range measurement. The sensor and guidance wheels both use it.
+Installing the two module wheels pulls in the compatible message wheel through
+their Python dependencies. Simulation scripts use the usual subscription.
+
+```python
+from company_sensors import Sensor
+from company_gnc import Guidance
+
+sensor = Sensor()
+guidance = Guidance()
+guidance.sensorInMsg.subscribeTo(sensor.sensorOutMsg)
+```
+
+### Publish the message once
+
+Use the top-level Python package name for `EXPORT_PACKAGE`. With
+scikit-build-core the SDK writes the bindings to `common_messages/messaging`
+and installs the listed headers under `common_messages/include/common_messages`.
+The provider should run its compatibility guard and import `.messaging` in
+[its package initializer](examples/shared-messages/common-messages/common_messages/__init__.py).
+
+```cmake
+bsk_generate_messages(
+  EXPORT_PACKAGE common_messages
+  GENERATE_C_INTERFACE
+  MSG_HEADERS "${CMAKE_CURRENT_SOURCE_DIR}/messages/CompanySensorMsgPayload.h"
+)
+```
+
+Call `bsk_generate_messages` once per output directory. List all exported
+payloads in the same call. If the wheel also defines private messages, give
+them a separate `OUTPUT_DIR` such as
+`"${SKBUILD_PLATLIB_DIR}/common_messages/private_messaging"` and omit
+`EXPORT_PACKAGE` for that call. Import both packages before the module wrappers.
+
+Use self-contained headers or install any supporting headers at the relative
+paths they include. Enable `GENERATE_C_INTERFACE` for C or Rust consumers.
+The SDK generates the C interface in each native build from the installed
+payload so the original source tree is unnecessary. Only the provider builds
+Python message bindings.
+
+### Use one or more message wheels
+
+Pin each message distribution in **both** `build-system.requires` and
+`project.dependencies` in the [consumer's pyproject.toml](examples/shared-messages/company-gnc/pyproject.toml).
+For example, include `"common-messages==0.1.0"` in both lists. Make these
+wheels available to the build environment and use the same exact Basilisk
+release throughout. When a payload changes, publish a new version and rebuild
+the consumers that depend on it.
+
+Call `bsk_import_messages(PACKAGES common_messages)` after `find_package`
+and before the compatibility guard and any module helpers using those
+messages. Imports apply to the whole CMake build, including subdirectories.
+The simplest place to declare them is the top-level `CMakeLists.txt` before
+`add_subdirectory`. For separate
+sensor and navigation message wheels, list their Python package names together.
+
+```cmake
+find_package(bsk-sdk CONFIG REQUIRED)
+bsk_import_messages(PACKAGES company_sensor_messages company_navigation_messages)
+bsk_add_extension_compatibility_guard(
+  EXTENSION_NAME company_gnc
+  OUTPUT_DIR "${SKBUILD_PLATLIB_DIR}/company_gnc"
+)
+```
+
+Repeated import calls add packages and ignore repeated names. Each provider
+can have its own version. The generated guard checks all selected packages
+against the installed wheel versions and exported manifests before loading
+any shared bindings. A local source directory shadowing an installed provider
+will fail this check. Invoke the guard in each consumer's `__init__.py` as
+shown above.
+
+For the single-provider example, include
+`"common_messages/CompanySensorMsgPayload.h"` in C++ or
+`"cMsgCInterface/CompanySensorMsg_C.h"` in C. The SDK supplies the SWIG
+imports and Rust message directories. If a build-generated SWIG interface
+declares a different module name from the target, set its `SWIG_MODULE_NAME`
+source property so CMake knows the output filename at configure time.
+When moving a local payload to a shared
+wheel, remove its local `bsk_generate_messages` entry and SWIG `%include`.
+Use `from common_messages import messaging` in Python or Numba code that
+constructs the messages directly.
+
+An extension can still generate its own private messages. Payload names
+must be unique across Basilisk and all extensions in the process because SWIG
+and Numba use the native names. If multiple wheels use the same message,
+have them import its owner.
+
+When identifying a message writer in logs, use a distinct `ModelTag` for each
+module. Separately linked extension modules can assign the same numeric
+`moduleID` because each native library has its own ID generator.
+
 ## Rust modules
 
 An extension can package native Rust Basilisk modules alongside its C, C++,
@@ -205,15 +302,19 @@ index instead.
 python -m pip install --pre --index-url https://avslab.github.io/basilisk/nightly/ --extra-index-url https://pypi.org/simple/ "bsk[all]"
 ```
 
-After choosing one of these installs, build and test the example extension.
-Its Rust module requires Rust 1.89 or newer, available from [rustup](https://rustup.rs/).
+After choosing one of these installs, [build and run the three shared-message
+wheels](examples/shared-messages/README.md#build-and-run) in the same
+environment. The shared-message tests skip when those wheels are missing.
+Return to the repository root to build the atmosphere extension and test
+both examples. The atmosphere module requires Rust 1.89 or newer, available
+from [rustup](https://rustup.rs/).
 
 ```bash
-python -m pip install build scikit-build-core pytest
+python -m pip install build scikit-build-core pytest numba
 python -c "import Basilisk, bsk_sdk; print('Basilisk:', Basilisk.__version__); print('SDK synced from:', bsk_sdk.bsk_version())"
 python -m build --wheel --no-isolation -o extension-dist \
   -Cbuild-dir=extension-build examples/custom-atm-extension
-python -m pip install extension-dist/*.whl
+python -m pip install --force-reinstall --no-deps extension-dist/*.whl
 python -c "import Basilisk, numba, custom_atm; from custom_atm import numbaAtmosphere, rustAtmosphere"
 python -m pytest examples -v
 BSK_CMSG_DIRS="$(python -c 'import bsk_sdk; print(bsk_sdk.c_msg_interface_dir())'):$(pwd)/examples/custom-atm-extension/extension-build/autoSource/cMsgCInterface" \
@@ -221,9 +322,9 @@ BSK_SRC_ROOT="$(python -c 'import bsk_sdk; print(bsk_sdk.include_dir())')/Basili
   cargo test --manifest-path examples/custom-atm-extension/Cargo.toml --workspace --locked
 ```
 
-The Python tests validate the installed wheel and Basilisk scheduler
-integration; `cargo test` runs the module's Rust-native tests. On Linux, set
-`LIBCLANG_PATH` before running Cargo:
+The Python tests validate the installed wheels, cross-wheel subscriptions
+and Basilisk scheduler integration. `cargo test` runs the module's Rust-native
+tests. On Linux, set `LIBCLANG_PATH` before running Cargo.
 
 ```bash
 export LIBCLANG_PATH="$(python -c 'import bsk_sdk; print(bsk_sdk.rust_libclang_dir())')"
@@ -337,16 +438,26 @@ git -C ~/Repos/basilisk checkout <tag-or-commit>
 python3 tools/sync_all.py --basilisk-root ~/Repos/basilisk
 ```
 
+### Example version pins
+
+`tools/sync_all.py` reads the selected checkout's `docs/source/bskVersion.txt`
+and pins the build-time `bsk-sdk` and `bsk` requirements and runtime `bsk`
+requirement in all four example wheels. The `common-messages` version stays
+independent. When updating the SDK version, review and stage the synchronized
+example manifests with the other release files.
+
+```bash
+git add examples/custom-atm-extension/pyproject.toml \
+  examples/shared-messages/*/pyproject.toml
+```
+
 ### Rust dependency selection
 
-`tools/sync_all.py` reads the selected checkout's
-`docs/source/bskVersion.txt` and updates the example automatically. It pins the
-example's build-time `bsk-sdk` and `bsk` requirements and its runtime `bsk`
-requirement to that version. It also selects the Rust support source:
+The sync script also selects the Rust support source for the atmosphere wheel.
 
-- final and release-candidate versions use the matching immutable Basilisk
-  Git tag, such as `v2.13.0`;
-- development versions use direct paths to the checkout passed through
+- Final and release-candidate versions use the matching immutable Basilisk
+  Git tag, such as `v2.13.0`.
+- Development versions use direct paths to the checkout passed through
   `--basilisk-root`.
 
 To prepare the example for a new version, synchronize and refresh it in one
