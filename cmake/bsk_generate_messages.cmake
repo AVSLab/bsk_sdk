@@ -17,6 +17,7 @@
 #
 
 include_guard(GLOBAL)
+include("${CMAKE_CURRENT_LIST_DIR}/bsk_message_packages.cmake")
 
 if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/bsk_add_swig_module.cmake")
   include("${CMAKE_CURRENT_LIST_DIR}/bsk_add_swig_module.cmake")
@@ -82,6 +83,22 @@ function(bsk_generate_messages)
     set(BSK_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}")
   endif()
 
+  # Each call writes one package initializer and may also publish a manifest.
+  # Resolve aliases before a second call can overwrite either file.
+  get_filename_component(BSK_OUTPUT_DIR "${BSK_OUTPUT_DIR}" ABSOLUTE
+                         BASE_DIR "${CMAKE_CURRENT_BINARY_DIR}")
+  file(MAKE_DIRECTORY "${BSK_OUTPUT_DIR}")
+  file(REAL_PATH "${BSK_OUTPUT_DIR}" _output)
+  if(WIN32)
+    string(TOLOWER "${_output}" _output)
+  endif()
+  get_property(_outputs GLOBAL PROPERTY BSK_SDK_MESSAGING_OUTPUTS)
+  if(_output IN_LIST _outputs)
+    message(FATAL_ERROR "Multiple bsk_generate_messages calls write to ${_output}. "
+      "Combine MSG_HEADERS in one call or use a separate OUTPUT_DIR for private messages.")
+  endif()
+  set_property(GLOBAL APPEND PROPERTY BSK_SDK_MESSAGING_OUTPUTS "${_output}")
+
   _bsk_find_build_deps()
 
   _bsk_resolve_sdk_sources(_bsk_sdk_link_libs)
@@ -101,17 +118,6 @@ function(bsk_generate_messages)
   set(_gen_c "False")
   if(BSK_GENERATE_C_INTERFACE)
     set(_gen_c "True")
-    if(NOT DEFINED BSK_SDK_C_MSG_TEMPLATE_DIR
-        OR NOT EXISTS "${BSK_SDK_C_MSG_TEMPLATE_DIR}/msg_C.h.in"
-        OR NOT EXISTS "${BSK_SDK_C_MSG_TEMPLATE_DIR}/msg_C.cpp.in")
-      message(FATAL_ERROR
-        "bsk_generate_messages(GENERATE_C_INTERFACE) requires the C-message "
-        "templates shipped with bsk-sdk. Re-sync or reinstall the matching SDK.")
-    endif()
-    set(_c_interface_dir "${_auto_root}/cMsgCInterface")
-    file(MAKE_DIRECTORY "${_c_interface_dir}")
-    set_property(GLOBAL APPEND PROPERTY BSK_SDK_EXTENSION_C_MSG_DIRS
-                 "${_c_interface_dir}")
     list(APPEND _swig_flags "-I${_auto_root}")
   endif()
 
@@ -120,41 +126,9 @@ function(bsk_generate_messages)
     get_filename_component(_payload_name "${_hdr_abs}" NAME_WE)
     get_filename_component(_hdr_dir "${_hdr_abs}" DIRECTORY)
 
+    _bsk_claim_payload("${_payload_name}" "${_hdr_abs}")
     if(BSK_GENERATE_C_INTERFACE)
-      string(REGEX REPLACE "Payload$" "" _c_message_type "${_payload_name}")
-      if(_c_message_type STREQUAL _payload_name OR _c_message_type STREQUAL "")
-        message(FATAL_ERROR
-          "GENERATE_C_INTERFACE requires a payload header named "
-          "<MessageName>Payload.h; received ${_hdr_abs}")
-      endif()
-
-      file(TO_CMAKE_PATH "${_hdr_abs}" MSG_AUTOSOURCE_HEADER)
-      set(MSG_AUTOSOURCE_TYPE "${_c_message_type}")
-      set(MSG_AUTOSOURCE_LICENSE
-        "Generated using bsk-sdk from an extension-owned payload. See the extension and Basilisk licenses.")
-      set(_c_header "${_c_interface_dir}/${_c_message_type}_C.h")
-      set(_c_source "${_c_interface_dir}/${_c_message_type}_C.cpp")
-      configure_file(
-        "${BSK_SDK_C_MSG_TEMPLATE_DIR}/msg_C.h.in"
-        "${_c_header}"
-        @ONLY
-      )
-      configure_file(
-        "${BSK_SDK_C_MSG_TEMPLATE_DIR}/msg_C.cpp.in"
-        "${_c_source}"
-        @ONLY
-      )
-      set_source_files_properties("${_c_header}" "${_c_source}"
-                                  PROPERTIES GENERATED TRUE)
-      if(TARGET bsk_sdk_runtime_static)
-        target_sources(bsk_sdk_runtime_static PRIVATE "${_c_source}")
-        target_include_directories(bsk_sdk_runtime_static PUBLIC
-                                   "${_auto_root}")
-      else()
-        message(FATAL_ERROR
-          "The SDK runtime target is required to compile extension C-message "
-          "interfaces")
-      endif()
+      _bsk_add_c_interface("${_hdr_abs}" "${_auto_root}")
     endif()
 
     # Detect C vs C++ based on GENERATE_C_INTERFACE flag
@@ -305,39 +279,15 @@ function(bsk_generate_messages)
     list(APPEND _generated_targets ${_payload_name})
   endforeach()
 
-  # Generate __init__.py that re-exports all message payloads. Importing this
-  # package also registers the SWIG proxy classes for the generated Message<T>
-  # and Recorder<T> specializations, plus payload dtypes used by NumbaModel.
-  # Extension package __init__.py files should therefore import their generated
-  # messaging package before importing module wrappers.
-  file(MAKE_DIRECTORY "${BSK_OUTPUT_DIR}")
-  set(_init_file "${BSK_OUTPUT_DIR}/__init__.py")
-  file(WRITE "${_init_file}"
-    "\"\"\"Generated Basilisk message bindings for this extension.\n\n"
-    "Importing this package registers custom Message<T> and Recorder<T> SWIG\n"
-    "proxy classes, including recorder() methods and NumbaModel payload dtypes.\n"
-    "\"\"\"\n\n"
-    "from Basilisk.architecture import messaging as _bsk_messaging\n\n\n"
-    "def _register_numba_payload(payload_class):\n"
-    "    \"\"\"Expose an extension payload dtype to Basilisk NumbaModel.\"\"\"\n"
-    "    payload_name = payload_class.__name__\n"
-    "    existing = getattr(_bsk_messaging, payload_name, None)\n"
-    "    if existing is not None and existing is not payload_class:\n"
-    "        raise ImportError(\n"
-    "            f\"Cannot register extension payload {payload_name!r} for NumbaModel: \"\n"
-    "            \"Basilisk.architecture.messaging already exposes a different \"\n"
-    "            \"payload class with that name. Rename the extension payload to \"\n"
-    "            \"avoid ambiguous dtype resolution.\"\n"
-    "        )\n"
-    "    setattr(_bsk_messaging, payload_name, payload_class)\n\n"
-  )
-  foreach(_hdr IN LISTS BSK_MSG_HEADERS)
-    get_filename_component(_payload_name "${_hdr}" NAME_WE)
-    file(APPEND "${_init_file}"
-      "from .${_payload_name} import *\n"
-      "_register_numba_payload(${_payload_name})\n"
-    )
+  # Check all names before SWIG can change the process-wide type table.
+  list(JOIN _generated_targets "', '" _payload_names)
+  set(_payload_imports "")
+  foreach(_name IN LISTS _generated_targets)
+    string(APPEND _payload_imports
+      "    from .${_name} import *\n    _register_numba_payload(${_name})\n")
   endforeach()
+  configure_file("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/bsk_messaging_init.py.in"
+                 "${BSK_OUTPUT_DIR}/__init__.py" @ONLY)
 
   if(BSK_OUT_VAR)
     set(${BSK_OUT_VAR} "${_generated_targets}" PARENT_SCOPE)
