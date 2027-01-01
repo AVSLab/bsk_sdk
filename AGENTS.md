@@ -12,38 +12,51 @@ that downstream extension authors call:
 
 - Python package: `src/bsk_sdk`
 - CMake package: `cmake/bsk-sdkConfig.cmake.in`
-- Extension helper: `cmake/bsk_add_swig_module.cmake`
-- Rust extension helper: `cmake/bsk_add_rust_module.cmake`
-- Message helper: `cmake/bsk_generate_messages.cmake`
-- Consumer example: `examples/custom-atm-extension`
+- Extension helpers in `cmake/bsk_add_swig_module.cmake`,
+  `cmake/bsk_add_python_module.cmake` and `cmake/bsk_add_rust_module.cmake`
+- Message generation and imports in `cmake/bsk_generate_messages.cmake` and
+  `cmake/bsk_message_packages.cmake`
+- Runtime guard in `cmake/bsk_extension_compatibility.cmake` and its Python template
+- Standalone example in `examples/custom-atm-extension`
+- Provider and consumer wheels in `examples/shared-messages`
 - Basilisk source input: `external/basilisk` submodule
 - Sync tooling: `tools/sync_all.py` and sibling `tools/sync_*.py` scripts
 
-Prefer changes that preserve the downstream extension experience:
-
-```cmake
-find_package(bsk-sdk CONFIG REQUIRED)
-bsk_add_swig_module(...)
-bsk_generate_messages(...)
-```
+Keep shared messages opt-in. Existing standalone projects should be able to
+update their version pins and rebuild without adopting a message provider.
 
 ## Worktree And Branch Discipline
 
 - Start by checking `git status --short --branch` and noting whether
   `external/basilisk` is modified. Do not reset, checkout, or otherwise clean
   user/submodule changes unless explicitly asked.
-- Use focused branches for agent work. In this Codex workspace, prefer
-  `codex/<short-topic>` unless the user requests another branch name.
+- Use the user's prepared branch when available. For a new branch in this
+  workspace, prefer `codex/<short-topic>` unless the user specifies a name.
 - Do not work directly on `master` or `develop` for feature/fix changes unless
   the user explicitly asks.
-- Keep PRs draft until the relevant build/test commands below have been run or
-  the skipped checks are clearly documented.
-- PR descriptions should call out:
-  - The affected surface: packaging, CMake/SWIG, sync tooling, example extension,
-    CI, or docs.
-  - The Basilisk version or submodule commit, if it changed.
-  - The local verification commands and any skipped checks.
-  - Any downstream compatibility impact for extension authors.
+- Stage only intended paths. Check `git diff --cached --check` and review
+  `git diff --cached --submodule=log` before committing. Leave unrelated
+  changes, including a different local Basilisk checkout, unstaged.
+
+## Commits And Pull Requests
+
+- Start **every commit subject** with `[#XXXX]`, a space and a short imperative
+  summary. Replace `XXXX` with the BSK-SDK issue number, or the BSK-SDK PR
+  number if there is no issue. Use `[#0000]` only when neither exists.
+  A valid subject is `[#36] Import shared messages from multiple wheels`.
+- Keep commits focused and independently buildable. Before pushing, verify
+  every subject with `git log --reverse --format="%h %s" origin/develop..HEAD`.
+  Substitute the actual base branch when targeting another branch.
+- If the user requests a rewrite of published commits, verify the remote tip
+  first and use `--force-with-lease` with that expected tip.
+- Target `develop` for feature PRs unless directed otherwise. Link the SDK
+  issue in the PR body with `Closes #36` when the PR resolves it or `Refs #36`
+  for related work, substituting the actual number. Keep PRs in draft until
+  the relevant checks have run or skipped checks are documented.
+- In the PR description, identify the affected SDK components, the Basilisk
+  version and source revision tested, and any submodule change. List local
+  verification commands and skipped checks. Distinguish required updates to
+  version pins, build scripts or native wheels from optional features.
 
 ## Generated And Vendored Boundaries
 
@@ -61,10 +74,13 @@ directories are ignored by git and should normally be recreated locally:
 - `src/bsk_sdk/message_templates/`
 - `tools/msgAutoSource/`
 
-Use the sync scripts rather than hand-editing generated Basilisk copies:
+Run the sync scripts before the first build and whenever the selected
+Basilisk source changes. Do not edit the generated copies by hand.
+With `BSK_BASILISK_ROOT` unset, use the default command for a clean,
+recorded submodule checkout.
 
 ```bash
-python3 tools/sync_all.py
+python tools/sync_all.py
 ```
 
 The default command initializes `external/basilisk` when needed and restores
@@ -72,20 +88,21 @@ the exact commit recorded by the SDK repository. An explicitly selected
 checkout outside that submodule is never moved. A standalone Git clone placed
 at `external/basilisk` by CI is also preserved.
 
-If you already have a local Basilisk checkout, point the sync scripts at it
-instead of moving the submodule:
+For a separate local checkout, select it explicitly. This also preserves
+any pre-existing difference in `external/basilisk`.
 
 ```bash
-python3 tools/sync_all.py --basilisk-root ~/Repos/basilisk
+python tools/sync_all.py --basilisk-root ~/Repos/basilisk
 ```
 
-For an intentional update of the recorded Basilisk submodule commit:
+For an intentional submodule update, set `BSK_COMMIT` to the exact target
+commit ID and stage the new pointer before syncing.
 
 ```bash
 git -C external/basilisk fetch origin
-git -C external/basilisk checkout <exact-commit-id>
+git -C external/basilisk checkout --detach "${BSK_COMMIT:?Set BSK_COMMIT first}"
 git add external/basilisk
-python3 tools/sync_all.py
+python tools/sync_all.py
 ```
 
 Use `git -C <basilisk-checkout> rev-parse HEAD` to obtain the exact commit ID.
@@ -93,10 +110,23 @@ Use `git -C <basilisk-checkout> rev-parse HEAD` to obtain the exact commit ID.
 `-C`; it does not include uncommitted edits. Use `--no-sync-submodules` only
 when deliberately testing an unrecorded commit inside `external/basilisk`.
 
-After a sync, check that `src/bsk_sdk/_bsk_version.txt` matches the Basilisk
-source and that any submodule pointer change is intentional. Do not stage
-ignored generated directories unless a maintainer specifically asks for a
-release artifact workflow that requires it.
+Check the tracked outputs of a sync before staging changes.
+
+- The root `pyproject.toml` and `src/bsk_sdk/_bsk_version.txt` must match
+  `docs/source/bskVersion.txt` in the selected Basilisk checkout.
+- A normal sync also updates the Basilisk pins in the atmosphere example and
+  all three shared-message projects. Review all four example `pyproject.toml`
+  files on a version change. Keep the `common-messages` version
+  independent of the Basilisk version.
+- Use `--skip-example-updates` for SDK-only builds. This still stamps the two
+  SDK version files. Automatic build-time sync uses this mode.
+- Use `--refresh-example` for release preparation to regenerate the atmosphere
+  `Cargo.lock` and `custom_atm/RUST-THIRD-PARTY.txt`. It requires Cargo and
+  installs the pinned `cargo-about`. It cannot be combined with
+  `--skip-example-updates`.
+
+Leave ignored generated directories out of commits unless a maintainer
+specifically requests a release artifact workflow that requires them.
 
 `src/bsk_sdk/rust/support-manifest.txt` is generated by `sync_rust.py` and is
 the authoritative list of Rust support files required by the build backend and
@@ -107,63 +137,80 @@ workspace. By default, it pins final and release-candidate versions to the
 matching Basilisk Git tag and selects the exact local checkout with path
 dependencies for development versions. Nightly CI passes
 `--local-rust-dependencies` to use the selected checkout for every version.
-Do not hand-edit these synchronized dependency entries.
+Keep local checkout paths out of release commits. Do not hand-edit these
+synchronized dependency entries.
 
 ## Build And Test Commands
 
-Use the smallest verification set that covers the changed surface, then report
-exactly what ran.
+Choose checks that cover the change. Run them from the SDK root in a clean
+environment and report the commands, results and skips. Run the following
+blocks in the same Bash session with error checking enabled (`set -e`).
+Use a fresh output directory to avoid installing stale wheels.
 
-Package smoke path:
+### SDK wheel
 
-```bash
-python -m pip install build
-BSK_SDK_AUTO_SYNC=0 python -m build --wheel -o dist
-python -m pip install dist/*.whl pytest --force-reinstall
-pytest tests/test_smoke.py -v
-```
-
-Downstream extension path:
+Select the Basilisk source first, then sync as described above. For nightly
+builds, verify the wheel's download origin and sync from the revision in
+`Basilisk.getBuildInfo()["artifact"]["sourceRevision"]`. Different nightlies
+can share a version string. Keep automatic sync disabled after this step.
 
 ```bash
-python -m pip install dist/*.whl --force-reinstall
-python -c "import bsk_sdk, subprocess, sys; \
-subprocess.run([sys.executable, '-m', 'pip', 'install', \
-f'bsk[all]=={bsk_sdk.bsk_version()}'], check=True)"
-python -c "import Basilisk; print(Basilisk.__file__)"
-python -m pip install build scikit-build-core
-python -m build --wheel --no-isolation -o extension-dist examples/custom-atm-extension
-python -m pip install extension-dist/*.whl pytest --force-reinstall
-pytest examples/custom-atm-extension/customExponentialAtmosphere/_UnitTest/test_customExponentialAtmosphere.py -v
-pytest examples/custom-atm-extension/rustAtmosphere/_UnitTest/test_rustAtmosphere.py -v
+CHECK_DIR="$(mktemp -d)"
+python -m pip install build pytest "cmake>=3.26"
+BSK_SDK_AUTO_SYNC=0 python -m build --wheel -o "$CHECK_DIR/sdk"
+python -m pip install --force-reinstall "$CHECK_DIR"/sdk/bsk_sdk-*.whl
+python -m pytest tests -v
 ```
 
-Sync path:
+For a quick packaging check, run `python -m pytest tests/test_smoke.py -v`.
+For distribution changes, also build the sdist and verify that a wheel built
+from it includes the required files. CMake may need network access for Eigen.
+
+### Downstream extensions
+
+Use the same Basilisk version and source as the SDK. Follow the
+[CI setup](.github/actions/setup-bsk/action.yml) for the appropriate channel.
+
+- Install final releases from PyPI and release candidates from TestPyPI.
+  Pin `bsk[all]` to the exact version reported by `bsk_sdk.bsk_version()`.
+- For alpha, beta and local work, use the matching local build or the
+  verified nightly selected above.
+
+For CMake, SWIG, messaging or compatibility changes, exercise both the
+standalone atmosphere wheel and the shared-message wheels. The atmosphere
+example requires Rust 1.89 or newer. The shared-message wheels work without
+Rust. Install the provider before building its consumers.
+Use `--no-isolation` to build against the
+installed SDK and `--force-reinstall --no-deps` to replace same-version
+examples while preserving the selected Basilisk installation.
 
 ```bash
-python3 tools/sync_all.py
+python -m pip install scikit-build-core ninja numba
+python -c "import Basilisk, bsk_sdk; assert Basilisk.__version__ == bsk_sdk.bsk_version()"
+for project in custom-atm-extension shared-messages/common-messages \
+               shared-messages/company-sensors shared-messages/company-gnc; do
+  python -m build --wheel --no-isolation \
+    -o "$CHECK_DIR/$project" "examples/$project"
+  python -m pip install --force-reinstall --no-deps "$CHECK_DIR/$project"/*.whl
+done
+python -c "from custom_atm import customExponentialAtmosphere, numbaAtmosphere, rustAtmosphere"
+python examples/shared-messages/scenarioSharedMessages.py
+python -m pytest examples -v -rs
 ```
 
-Notes:
-
-- A local wheel build may need network access if CMake must fetch Eigen3 and it
-  is not already available.
-- The example extension includes a Rust module and therefore needs Rust 1.89 or
-  newer. Extensions that do not call `bsk_add_rust_workspace` do not need Rust.
-- The example extension build intentionally uses `--no-isolation` so it tests the
-  just-built SDK wheel instead of accidentally pulling a stale PyPI package.
-- Install the exact `bsk[all]` version reported by `bsk_sdk.bsk_version()` and
-  confirm that `Basilisk` imports before running the example extension test. The
-  test uses `pytest.importorskip`, so a missing BSK installation can otherwise
-  produce a successful pytest exit without exercising the extension.
-- CI runs Linux, macOS, and Windows against the minimum and maximum supported
-  Python versions. Review local-only changes with that matrix in mind.
+Run the import check and scenario before pytest. Missing wheels can silently
+skip tests. The [shared scenario](examples/shared-messages/README.md) should
+record 3, 5 and 7 m with a guidance sum of 15 m. For Rust changes follow the
+[native test instructions](README.md#building-and-testing), including the
+persistent build directory and platform-specific environment.
+CI covers Linux, macOS and Windows on the minimum and maximum Python versions.
 
 ## Coding Conventions
 
 - Keep new repository text and source edits ASCII unless the surrounding file
   already uses non-ASCII for a clear reason.
-- Follow the existing ISC license header style for new source files.
+- Follow the existing ISC license header style for new source files and use
+  the current year.
 - Python code should use `pathlib`, typed signatures where practical, and
   `subprocess.run(..., check=True)` for required commands.
 - CMake code must stay cross-platform. Quote paths, avoid Unix-only assumptions,
@@ -193,9 +240,14 @@ contract and the consumer build, not just whether the repository build passes.
 - Generated `.i` files for message bindings must exist at configure time so
   CMake's UseSWIG dependency scanning can see them. Preserve the configure-time
   bootstrap plus build-time `add_custom_command` pattern.
-- Message binding imports have ordering requirements. Generated messaging
-  packages should be imported before module wrappers that depend on custom
-  `Message<T>` and `Recorder<T>` proxy registration.
+- Give each shared payload one owner. Generate its Python bindings once with
+  `EXPORT_PACKAGE`. Keep private messages in a separate output directory.
+- Pin provider wheels in both build and runtime dependencies. Call
+  `bsk_import_messages` before generating the compatibility guard and adding
+  modules that use those messages. Run the guard and load any private message
+  bindings before importing native module wrappers.
+- Preserve SWIG source properties and dependency tracking. Test a header
+  edit in an existing build directory as well as a clean build.
 - Windows and multi-config generators are easy to break. Check output
   directories, `.bat` wrapper behavior, path quoting, and cache variable usage.
 - Reject every Basilisk/BSK-SDK version mismatch, including `alpha`, `beta`,
@@ -205,9 +257,6 @@ contract and the consumer build, not just whether the repository build passes.
   and install Basilisk rather than weakening the version guard.
 - Adding or moving installed files requires three-way review: CMake install
   rules, Python path helper APIs, and `tests/test_smoke.py` assertions.
-- Example extension failures are usually the most realistic signal for downstream
-  users. Treat `examples/custom-atm-extension` as a compatibility test, not just
-  sample code.
 
 ## Review Checklist
 
@@ -215,10 +264,13 @@ For every PR, answer these before approving:
 
 - Does the wheel still expose the expected package root, include directories,
   CMake config files, SWIG directory, tools directory, and SDK source dirs?
-- If the CMake helpers changed, does the example extension still build and import
-  on a clean install?
-- If sync tooling changed, does `python3 tools/sync_all.py` still stamp the BSK
-  version and recreate all required artifact directories/files?
+- Do the commit subjects use the correct issue or PR number?
+- If CMake helpers changed, do the standalone and shared examples build and run
+  against the installed SDK?
+- For shared messages, do subscriptions and recorders work in either import
+  order? Can a consumer use multiple providers without their source trees?
+- If sync tooling changed, does it stamp the SDK and example versions correctly
+  and recreate all required build artifacts?
 - If dependencies changed, are `pyproject.toml`, CI, example extension metadata,
   and CMake diagnostics consistent?
 - If `external/basilisk` changed, is the submodule pointer intentional and is
