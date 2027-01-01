@@ -147,6 +147,21 @@ bsk_add_swig_module(
   LINK_LIBS extension_dependency
   OUTPUT_DIR "${_fixture_root}/output"
 )
+if(TEST_DUPLICATE_OUTPUT)
+  set(SKBUILD_PLATLIB_DIR "${_fixture_root}/output")
+  set(SKBUILD_PROJECT_NAME "fixture_messages")
+  set(SKBUILD_PROJECT_VERSION "1.0")
+  set(SKBUILD_PROJECT_VERSION_FULL "1.0b1")
+  bsk_generate_messages(
+    EXPORT_PACKAGE fixture_messages
+    MSG_HEADERS "${_fixture_root}/FixtureMsgPayload.h"
+  )
+  file(WRITE "${_fixture_root}/PrivateMsgPayload.h" "struct PrivateMsgPayload {};\n")
+  bsk_generate_messages(
+    OUTPUT_DIR "${SKBUILD_PLATLIB_DIR}/fixture_messages/./messaging/"
+    MSG_HEADERS "${_fixture_root}/PrivateMsgPayload.h"
+  )
+endif()
 bsk_generate_messages(
   OUTPUT_DIR "${_fixture_root}/output/messages"
   OUT_VAR _generated_message_targets

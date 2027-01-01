@@ -38,8 +38,10 @@ support files, CMake config, and tools.
 """
 
 import json
+import re
 from importlib import resources
-from importlib.metadata import PackageNotFoundError, version
+from importlib.metadata import PackageNotFoundError, distribution, version
+from importlib.util import find_spec
 from pathlib import Path
 
 try:
@@ -55,6 +57,57 @@ def package_root() -> Path:
 def bsk_version() -> str:
     """Return the Basilisk version this SDK was synced from."""
     return (package_root() / "_bsk_version.txt").read_text().strip()
+
+
+def message_package(package: str) -> dict:
+    """Locate an installed message package without loading its native bindings."""
+    if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", package):
+        raise ValueError(f"Expected a top-level Python package name, got {package!r}")
+    spec = find_spec(package)
+    if spec is None or not spec.origin or spec.submodule_search_locations is None:
+        raise ModuleNotFoundError(f"Message package {package!r} is not installed")
+    root = Path(spec.origin).parent
+    manifest = root / "messaging" / "bsk-messages.json"
+    if not manifest.is_file():
+        raise ValueError(f"{package} does not export messages with EXPORT_PACKAGE")
+    info = json.loads(manifest.read_text(encoding="utf-8"))
+    if (
+        not isinstance(info, dict)
+        or not isinstance(info.get("basilisk"), str)
+        or not isinstance(info.get("distribution"), str)
+        or not isinstance(info.get("version"), str)
+        or not isinstance(info.get("payloads"), list)
+        or not info["payloads"]
+        or not isinstance(info.get("c_interface"), bool)
+    ):
+        raise ValueError(f"Invalid message manifest in {manifest}")
+    if info["basilisk"] != bsk_version():
+        raise ValueError(
+            f"{package} was built for Basilisk {info['basilisk']}, "
+            f"but this SDK targets {bsk_version()}"
+        )
+    name = info["distribution"]
+    if not re.fullmatch(r"[a-zA-Z0-9_.-]+", name):
+        raise ValueError(f"Invalid distribution name in {manifest}")
+    if not re.fullmatch(r"[a-zA-Z0-9_.!+-]+", info["version"]):
+        raise ValueError(f"Invalid version for {name}")
+    installed = distribution(name)
+    if installed.version != info["version"]:
+        raise ValueError(
+            f"{package} exports {name}=={info['version']}, "
+            f"but the installed distribution is {installed.version}"
+        )
+    if root.resolve() != Path(installed.locate_file(package)).resolve():
+        raise ValueError(f"{root} shadows the message package installed by {name}")
+    for name in info["payloads"]:
+        if not isinstance(name, str) or not re.fullmatch(
+            r"[a-zA-Z_][a-zA-Z0-9_]*Payload", name
+        ):
+            raise ValueError(f"Invalid payload name {name!r} in {manifest}")
+        header = root / "include" / package / f"{name}.h"
+        if not header.is_file():
+            raise FileNotFoundError(f"Missing exported message header {header}")
+    return {**info, "root": root.as_posix()}
 
 
 def cmake_config_dir() -> str:
@@ -148,6 +201,7 @@ __all__ = [
     "__version__",
     "package_root",
     "bsk_version",
+    "message_package",
     "cmake_config_dir",
     "include_dir",
     "include_dirs",
