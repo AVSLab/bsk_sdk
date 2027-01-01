@@ -99,3 +99,66 @@ function(_bsk_export_messages package output_dir generate_c)
     "\"c_interface\": ${_c}, \"payloads\": [${_names}]}\n")
   install(FILES ${ARGN} DESTINATION "${package}/include/${package}")
 endfunction()
+
+function(bsk_import_messages)
+  cmake_parse_arguments(PARSE_ARGV 0 BSK "" "" "PACKAGES")
+  if(NOT BSK_PACKAGES OR BSK_UNPARSED_ARGUMENTS)
+    message(FATAL_ERROR "Expected bsk_import_messages(PACKAGES <python_package> ...)")
+  endif()
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  foreach(_package IN LISTS BSK_PACKAGES)
+    # A wheel shares its runtime and compatibility guard across all directories.
+    get_property(_known GLOBAL PROPERTY "BSK_SDK_PROVIDER_${_package}")
+    if(_known)
+      continue()
+    endif()
+    get_property(_guard GLOBAL PROPERTY BSK_SDK_EXTENSION_GUARD)
+    if(_guard)
+      message(FATAL_ERROR "Call bsk_import_messages before bsk_add_extension_compatibility_guard "
+                          "so the guard can check ${_package} before loading native modules.")
+    endif()
+    execute_process(
+      COMMAND "${Python3_EXECUTABLE}" -c
+        "import bsk_sdk,json,sys; print(json.dumps(bsk_sdk.message_package(sys.argv[1])))"
+        "${_package}"
+      OUTPUT_VARIABLE _info ERROR_VARIABLE _error RESULT_VARIABLE _rc
+    )
+    if(NOT _rc EQUAL 0)
+      message(FATAL_ERROR "Cannot import Basilisk messages from ${_package}. "
+        "Install the message wheel in the build environment.\n${_error}")
+    endif()
+    foreach(_key distribution version root c_interface)
+      string(JSON _${_key} GET "${_info}" ${_key})
+    endforeach()
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+                 "${_root}/messaging/bsk-messages.json")
+    set_property(GLOBAL APPEND PROPERTY BSK_SDK_MESSAGE_INCLUDE_DIRS "${_root}/include")
+    set(_has_c False)
+    if(_c_interface)
+      set(_has_c True)
+      _bsk_find_build_deps()
+      _bsk_resolve_sdk_sources(_runtime)
+      # Rust scans each directory for every *_C.h. Keep headers from a prior
+      # provider release out of that scan when reusing a CMake build tree.
+      set(_auto_root "${CMAKE_CURRENT_BINARY_DIR}/autoSource/${_package}-${_version}")
+      target_include_directories(bsk_sdk_runtime_static PUBLIC "${_root}/include")
+    endif()
+    string(JSON _payloads GET "${_info}" payloads)
+    set_property(GLOBAL APPEND_STRING PROPERTY BSK_SDK_MESSAGE_DEPENDENCIES
+      "    '${_package}': ('${_distribution}', '${_version}', ${_payloads}, ${_has_c}),\n")
+    string(JSON _count LENGTH "${_info}" payloads)
+    math(EXPR _last "${_count} - 1")
+    foreach(_index RANGE ${_last})
+      string(JSON _name GET "${_info}" payloads ${_index})
+      _bsk_claim_payload("${_name}" "${_package}")
+      set(_header "${_root}/include/${_package}/${_name}.h")
+      set_property(GLOBAL APPEND PROPERTY BSK_SDK_MESSAGE_HEADERS "${_header}")
+      set_property(GLOBAL APPEND_STRING PROPERTY BSK_SDK_MESSAGE_IMPORTS
+        "%import(module=\"${_package}.messaging\") \"${_package}/${_name}.h\"\n")
+      if(_c_interface)
+        _bsk_add_c_interface("${_header}" "${_auto_root}")
+      endif()
+    endforeach()
+    set_property(GLOBAL PROPERTY "BSK_SDK_PROVIDER_${_package}" TRUE)
+  endforeach()
+endfunction()

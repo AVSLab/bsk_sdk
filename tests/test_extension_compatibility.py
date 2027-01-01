@@ -44,6 +44,7 @@ def _guard_namespace(expected_version: str = "2.12.0") -> dict[str, object]:
     )
     contents = contents.replace("@BSK_EXTENSION_ABI_VERSION@", "7")
     contents = contents.replace("@BSK_EXTENSION_COMPATIBILITY_NAME@", "test_extension")
+    contents = contents.replace("@_BSK_MESSAGE_DEPENDENCIES@", "")
     namespace: dict[str, object] = {}
     exec(compile(contents, str(template), "exec"), namespace)
     return namespace
