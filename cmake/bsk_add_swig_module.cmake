@@ -47,7 +47,8 @@ function(_bsk_collect_swig_flags out_var)
     list(APPEND _flags "-I${_dir}")
   endforeach()
 
-  foreach(_dir IN LISTS BSK_INCLUDE_DIRS)
+  get_property(_message_dirs GLOBAL PROPERTY BSK_SDK_MESSAGE_INCLUDE_DIRS)
+  foreach(_dir IN LISTS BSK_INCLUDE_DIRS _message_dirs)
     list(APPEND _flags "-I${_dir}")
   endforeach()
 
@@ -175,8 +176,10 @@ function(_bsk_configure_swig_target target_name output_dir link_libs extra_inclu
   target_sources(${target_name} PRIVATE
     "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/bsk_eigen_version_check.cpp"
   )
+  get_property(_message_dirs GLOBAL PROPERTY BSK_SDK_MESSAGE_INCLUDE_DIRS)
   target_include_directories(${target_name} PRIVATE
     ${extra_include_dirs}
+    ${_message_dirs}
     "${BSK_SDK_INCLUDE_DIR}"
     $<$<BOOL:${BSK_SDK_C_MSG_INTERFACE_DIR}>:${BSK_SDK_C_MSG_INTERFACE_DIR}>
     "${BSK_SDK_INCLUDE_DIR}/Basilisk"
@@ -339,12 +342,53 @@ function(bsk_add_swig_module)
 
   _bsk_collect_swig_flags(_swig_flags)
 
+  set(_wrap_dir "${CMAKE_CURRENT_BINARY_DIR}/swig/${BSK_TARGET}")
+  file(MAKE_DIRECTORY "${_wrap_dir}")
+
+  # SWIG uses the first declaration it sees. Read imported payloads before
+  # the extension interface so a later %include cannot create a second proxy.
+  get_property(_BSK_MESSAGE_IMPORTS GLOBAL PROPERTY BSK_SDK_MESSAGE_IMPORTS)
+  if(_BSK_MESSAGE_IMPORTS)
+    # Track headers read via %include in the consumer's interface. Explicit
+    # project or source settings still take precedence.
+    if(NOT DEFINED SWIG_USE_SWIG_DEPENDENCIES)
+      set(SWIG_USE_SWIG_DEPENDENCIES ON)
+    endif()
+    get_property(_BSK_MESSAGE_HEADERS GLOBAL PROPERTY BSK_SDK_MESSAGE_HEADERS)
+    get_filename_component(_source "${BSK_INTERFACE}" ABSOLUTE)
+    get_filename_component(_source_dir "${_source}" DIRECTORY)
+    set(BSK_INTERFACE "${_wrap_dir}/${BSK_TARGET}.i")
+
+    # UseSWIG scans its input for %module to determine the Python filename.
+    # Defer reading build-generated interfaces until SWIG runs.
+    get_property(_generated SOURCE "${_source}" PROPERTY GENERATED)
+    if(_generated OR NOT EXISTS "${_source}")
+      set(_body "%include \"${_source}\"\n")
+    else()
+      set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_source}")
+      file(READ "${_source}" _body)
+    endif()
+    file(CONFIGURE OUTPUT "${BSK_INTERFACE}" CONTENT "@_BSK_MESSAGE_IMPORTS@@_body@" @ONLY)
+
+    # Keep the caller's UseSWIG source properties, including explicit OFF values.
+    foreach(_property SWIG_MODULE_NAME USE_SWIG_DEPENDENCIES DEPENDS OUTPUT_DIR OUTFILE_DIR
+                      INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS
+                      GENERATED_INCLUDE_DIRECTORIES GENERATED_COMPILE_DEFINITIONS
+                      GENERATED_COMPILE_OPTIONS)
+      get_property(_value SOURCE "${_source}" PROPERTY ${_property})
+      if(DEFINED _value)
+        set_property(SOURCE "${BSK_INTERFACE}" PROPERTY ${_property} "${_value}")
+      endif()
+    endforeach()
+    get_property(_source_flags SOURCE "${_source}" PROPERTY SWIG_FLAGS)
+    list(APPEND _swig_flags "-I${_source_dir}" ${_source_flags})
+    set_property(SOURCE "${BSK_INTERFACE}" APPEND PROPERTY DEPENDS
+                 "${_source}" ${_BSK_MESSAGE_HEADERS})
+  endif()
+
   set_property(SOURCE "${BSK_INTERFACE}" PROPERTY CPLUSPLUS ON)
   set_property(SOURCE "${BSK_INTERFACE}" PROPERTY USE_TARGET_INCLUDE_DIRECTORIES TRUE)
   set_property(SOURCE "${BSK_INTERFACE}" PROPERTY SWIG_FLAGS ${_swig_flags})
-
-  set(_wrap_dir "${CMAKE_CURRENT_BINARY_DIR}/swig/${BSK_TARGET}")
-  file(MAKE_DIRECTORY "${_wrap_dir}")
 
   swig_add_library(
     ${BSK_TARGET}

@@ -73,7 +73,8 @@ file(WRITE "${_fixture_root}/consumers/message_consumer.cpp"
   "int bsk_sdk_test_message_consumer(void) {\n"
   "  return bsk_sdk_test_message_dependency();\n"
   "}\n")
-file(WRITE "${_fixture_root}/extension_consumer.i" "")
+set(_interface "${_fixture_root}/extension_consumer.i")
+file(WRITE "${_interface}" "%module custom_name\n// @literal@\n")
 file(WRITE "${_fixture_root}/FixtureMsgPayload.h"
   "struct FixtureMsgPayload { int value; };\n")
 
@@ -122,6 +123,34 @@ endfunction()
 
 function(swig_add_library target_name)
   if(target_name STREQUAL "extension_consumer")
+    # Inspect the actual source handed to UseSWIG when the SDK prepends imports.
+    cmake_parse_arguments(PARSE_ARGV 1 SWIG "" "OUTPUT_DIR;OUTFILE_DIR" "SOURCES")
+    list(GET SWIG_SOURCES 0 _wrapper)
+    file(READ "${_wrapper}" _contents)
+    file(READ "${_interface}" _original)
+    get_property(_imports GLOBAL PROPERTY BSK_SDK_MESSAGE_IMPORTS)
+    if(NOT _contents STREQUAL "${_imports}${_original}")
+      message(FATAL_ERROR "UseSWIG must see the imports followed by the original %module")
+    endif()
+    foreach(_property SWIG_MODULE_NAME USE_SWIG_DEPENDENCIES COMPILE_DEFINITIONS
+                      GENERATED_COMPILE_OPTIONS)
+      get_property(_expected SOURCE "${_interface}" PROPERTY ${_property})
+      get_property(_actual SOURCE "${_wrapper}" PROPERTY ${_property})
+      if(NOT "${_actual}" STREQUAL "${_expected}")
+        message(FATAL_ERROR "Shared message imports lost ${_property} on ${_wrapper}")
+      endif()
+    endforeach()
+    get_property(_flags SOURCE "${_wrapper}" PROPERTY SWIG_FLAGS)
+    if(NOT "-DUSER_FLAG" IN_LIST _flags OR NOT "-I${_fixture_root}" IN_LIST _flags)
+      message(FATAL_ERROR "Missing source flags or interface search path")
+    endif()
+    get_property(_headers GLOBAL PROPERTY BSK_SDK_MESSAGE_HEADERS)
+    get_property(_depends SOURCE "${_wrapper}" PROPERTY DEPENDS)
+    foreach(_file "${_interface}" "${_fixture_root}/manual.dep" ${_headers})
+      if(NOT _file IN_LIST _depends)
+        message(FATAL_ERROR "Missing SWIG dependency: ${_file}")
+      endif()
+    endforeach()
     set(_source "${_fixture_root}/consumers/extension_consumer.cpp")
   else()
     set(_source "${_fixture_root}/consumers/message_consumer.cpp")
@@ -141,9 +170,19 @@ set_target_properties(extension_dependency message_dependency PROPERTIES
   POSITION_INDEPENDENT_CODE ON
 )
 
+set_source_files_properties("${_interface}" PROPERTIES
+  SWIG_MODULE_NAME consumer
+  SWIG_FLAGS "-DUSER_FLAG"
+  USE_SWIG_DEPENDENCIES ON
+  COMPILE_DEFINITIONS "FOO;BAR"
+  GENERATED_COMPILE_OPTIONS "-DWRAPPER"
+  DEPENDS "${_fixture_root}/manual.dep"
+)
+set_property(GLOBAL PROPERTY BSK_SDK_MESSAGE_HEADERS "${_fixture_root}/ImportedMsgPayload.h")
+set_property(GLOBAL PROPERTY BSK_SDK_MESSAGE_IMPORTS "%import \"ImportedMsgPayload.h\"\n")
 bsk_add_swig_module(
   TARGET extension_consumer
-  INTERFACE "${_fixture_root}/extension_consumer.i"
+  INTERFACE "${_interface}"
   LINK_LIBS extension_dependency
   OUTPUT_DIR "${_fixture_root}/output"
 )
