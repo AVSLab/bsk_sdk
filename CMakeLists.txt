@@ -159,6 +159,8 @@ install(
     "${CMAKE_CURRENT_SOURCE_DIR}/cmake/bsk_eigen_version_check.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/cmake/bsk_add_python_module.cmake"
     "${CMAKE_CURRENT_SOURCE_DIR}/cmake/bsk_generate_messages.cmake"
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/bsk_message_packages.cmake"
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/bsk_messaging_init.py.in"
     "${CMAKE_CURRENT_SOURCE_DIR}/cmake/bsk_add_rust_module.cmake"
     "${CMAKE_CURRENT_SOURCE_DIR}/cmake/bsk_extension_compatibility.cmake"
     "${CMAKE_CURRENT_SOURCE_DIR}/cmake/bsk_extension_compatibility.py.in"

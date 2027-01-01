@@ -88,6 +88,8 @@ def test_cmake_config_files_present() -> None:
     assert (config_dir / "bsk_eigen_version_check.cpp").is_file()
     assert (config_dir / "bsk_add_python_module.cmake").exists()
     assert (config_dir / "bsk_generate_messages.cmake").exists()
+    assert (config_dir / "bsk_message_packages.cmake").is_file()
+    assert (config_dir / "bsk_messaging_init.py.in").is_file()
     assert (config_dir / "bsk_add_rust_module.cmake").exists()
     assert (config_dir / "bsk_extension_compatibility.cmake").exists()
     assert (config_dir / "bsk_extension_compatibility.py.in").exists()

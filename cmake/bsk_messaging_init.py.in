@@ -1,0 +1,71 @@
+#
+#  ISC License
+#
+#  Copyright (c) 2027, Autonomous Vehicle Systems Lab, University of Colorado at Boulder
+#
+#  Permission to use, copy, modify, and/or distribute this software for any
+#  purpose with or without fee is hereby granted, provided that the above
+#  copyright notice and this permission notice appear in all copies.
+#
+#  THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+#  WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+#  MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+#  ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+#  WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+#  ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+#  OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+#
+
+"""Generated Basilisk message bindings for this extension."""
+
+import sys as _sys
+from contextlib import contextmanager as _contextmanager
+from threading import Lock as _Lock
+
+from Basilisk.architecture import messaging as _bsk_messaging
+
+
+@_contextmanager
+def _reserve_payloads(*names):
+    """Reserve all names before SWIG can modify any existing native proxies."""
+    # Python locks imports by module name, so two wheels can reach this point
+    # concurrently. Share reservations through this interpreter's messaging
+    # module and never hold the lock across a nested import.
+    lock, pending = vars(_bsk_messaging).setdefault(
+        "_bsk_payload_imports", (_Lock(), set())
+    )
+    with lock:
+        for name in names:
+            if name in pending:
+                raise ImportError(f"Another package is already importing payload {name!r}")
+            # A reload may reuse this package's own registered proxies.
+            module = _sys.modules.get(f"{__name__}.{name}")
+            _check_payload_class(name, getattr(module, name, None))
+        pending.update(names)
+    try:
+        yield
+    finally:
+        with lock:
+            pending.difference_update(names)
+
+
+def _check_payload_class(name, cls):
+    existing = getattr(_bsk_messaging, name, None)
+    if existing is not None and existing is not cls:
+        raise ImportError(
+            f"Cannot register extension payload {name!r}: "
+            "Basilisk.architecture.messaging already exposes a different "
+            "payload class with that name. Import the shared definition "
+            "or rename the conflicting payload."
+        )
+
+
+def _register_numba_payload(payload_class):
+    """Expose the canonical payload dtype to Basilisk NumbaModel."""
+    name = payload_class.__name__
+    _check_payload_class(name, payload_class)
+    setattr(_bsk_messaging, name, payload_class)
+
+
+with _reserve_payloads('@_payload_names@'):
+@_payload_imports@
