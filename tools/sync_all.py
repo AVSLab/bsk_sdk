@@ -158,10 +158,14 @@ def stamp_bsk_version(
     print(f"\n[bsk-sdk] Stamped BSK version: {bsk_version} -> {dst}")
     update_pyproject_version(repo_root / "pyproject.toml", bsk_version)
     if update_examples:
+        examples = repo_root / "examples"
         update_extension_requirements(
-            repo_root / "examples" / "custom-atm-extension" / "pyproject.toml",
-            bsk_version,
+            examples / "custom-atm-extension" / "pyproject.toml", bsk_version
         )
+        for project in ("common-messages", "company-sensors", "company-gnc"):
+            manifest = examples / "shared-messages" / project / "pyproject.toml"
+            if manifest.is_file():
+                update_extension_requirements(manifest, bsk_version)
 
 
 def sync_basilisk_submodule(repo_root: Path) -> None:

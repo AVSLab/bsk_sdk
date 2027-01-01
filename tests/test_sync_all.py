@@ -184,6 +184,37 @@ def test_update_extension_requirements_rejects_missing_entries(tmp_path: Path) -
         update_extension_requirements(pyproject, "2.12.0")
 
 
+def test_stamp_bsk_version_updates_shared_message_examples(tmp_path: Path) -> None:
+    """All example wheels follow BSK while retaining independent message pins."""
+    version_file = tmp_path / "basilisk" / sync_all_module.BSK_VERSION_FILE
+    version_file.parent.mkdir(parents=True)
+    version_file.write_text("2.15.0rc1\n", encoding="utf-8")
+    sdk = tmp_path / "sdk"
+    (sdk / "src" / "bsk_sdk").mkdir(parents=True)
+    (sdk / "pyproject.toml").write_text('[project]\nversion = "0.0.0"\n')
+    shared = ', "common-messages==0.1.0"'
+    expected = {}
+    for project, dependency in {
+        "custom-atm-extension": "",
+        "shared-messages/common-messages": "",
+        "shared-messages/company-sensors": shared,
+        "shared-messages/company-gnc": shared,
+    }.items():
+        manifest = sdk / "examples" / project / "pyproject.toml"
+        manifest.parent.mkdir(parents=True)
+        contents = (
+            f'[build-system]\nrequires = ["bsk-sdk==2.14.0", "bsk==2.14.0"{dependency}]\n'
+            f'[project]\ndependencies = ["bsk==2.14.0"{dependency}]\n'
+        )
+        manifest.write_text(contents, encoding="utf-8")
+        expected[manifest] = contents.replace("2.14.0", "2.15.0rc1")
+
+    stamp_bsk_version(tmp_path / "basilisk", sdk)
+
+    for manifest, contents in expected.items():
+        assert manifest.read_text(encoding="utf-8") == contents
+
+
 def test_stamp_bsk_version_skips_absent_repository_examples(tmp_path: Path) -> None:
     """An sdist can synchronize SDK metadata without its excluded examples."""
     basilisk_root = tmp_path / "basilisk"

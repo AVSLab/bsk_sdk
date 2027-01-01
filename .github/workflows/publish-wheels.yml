@@ -68,6 +68,13 @@ jobs:
       - name: Sync Basilisk artifacts
         run: python tools/sync_all.py
 
+      - name: Verify example Python requirements match the release
+        if: startsWith(github.ref_name, 'v')
+        run: |
+          git diff --exit-code -- \
+            examples/custom-atm-extension/pyproject.toml \
+            'examples/shared-messages/*/pyproject.toml'
+
       - name: Verify tagged Rust support dependencies
         shell: bash
         run: |

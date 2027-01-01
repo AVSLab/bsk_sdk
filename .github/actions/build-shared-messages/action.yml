@@ -1,0 +1,16 @@
+name: Build the shared message example
+description: Install the provider and both consumers, then run their Basilisk scenario.
+
+runs:
+  using: composite
+  steps:
+    - name: Build and install the three wheels
+      shell: bash
+      working-directory: examples/shared-messages
+      run: |
+        python -m build --wheel --no-isolation -o dist common-messages
+        python -m pip install --no-index --find-links dist common-messages
+        python -m build --wheel --no-isolation -o dist company-sensors
+        python -m build --wheel --no-isolation -o dist company-gnc
+        python -m pip install --no-index --find-links dist company-sensors company-gnc
+        python scenarioSharedMessages.py

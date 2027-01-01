@@ -229,8 +229,10 @@ jobs:
           pip install extension-dist/*.whl pytest
           python -c "import Basilisk, numba, custom_atm; from custom_atm import numbaAtmosphere, rustAtmosphere"
 
+      - uses: ./.github/actions/build-shared-messages
+
       - name: Run example tests
-        run: pytest examples -v
+        run: python -m pytest examples -v
 
   rust-msrv:
     name: Rust extension (MSRV)
