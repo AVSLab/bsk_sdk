@@ -1,0 +1,19 @@
+[build-system]
+requires = [
+    "scikit-build-core>=0.9.3",
+    "numpy>=1.24",
+    "bsk-sdk==2.14.0b0",
+    "bsk==2.14.0b0",
+    "swig==4.5.1",
+    "common-messages==0.1.0",
+]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "company-sensors"
+version = "0.1.0"
+license = { file = "LICENSE" }
+dependencies = ["bsk==2.14.0b0", "common-messages==0.1.0"]
+
+[tool.scikit-build]
+wheel.packages = ["company_sensors"]
