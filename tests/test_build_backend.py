@@ -42,6 +42,28 @@ def _load_build_backend(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     return backend
 
 
+@pytest.mark.parametrize("name", ["moduleIdGenerator.cpp", "sharedModuleIdGenerator.cpp"])
+def test_reject_obsolete_module_id_source(monkeypatch, tmp_path: Path, name: str) -> None:
+    """Reusing a synced tree from an old SDK must require a fresh sync."""
+    backend = _load_build_backend(monkeypatch)
+    runtime = tmp_path / "src/bsk_sdk/arch_min"
+    runtime.mkdir(parents=True)
+    (runtime / "sys_model.cpp").touch()
+    (runtime / name).touch()
+    with pytest.raises(RuntimeError, match="Obsolete module ID generator"):
+        backend._assert_synced_artifacts(tmp_path)
+
+
+def test_reject_pre_capsule_checkout(monkeypatch, tmp_path: Path) -> None:
+    """A sync from an older checkout must point the developer to a compatible source."""
+    backend = _load_build_backend(monkeypatch)
+    runtime = tmp_path / "src/bsk_sdk/arch_min"
+    runtime.mkdir(parents=True)
+    (runtime / "sys_model.cpp").touch()
+    with pytest.raises(RuntimeError, match="moduleIdApi.h.*--basilisk-root"):
+        backend._assert_synced_artifacts(tmp_path)
+
+
 def _automatic_sync_command(
     monkeypatch: pytest.MonkeyPatch,
     *,

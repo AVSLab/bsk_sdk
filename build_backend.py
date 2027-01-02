@@ -81,6 +81,7 @@ def _required_sync_files(repo_root: Path) -> list[Path]:
     msg_auto = repo_root / "tools" / "msgAutoSource"
     return [
         repo_root / "src" / "bsk_sdk" / "_bsk_version.txt",
+        repo_root / "src" / "bsk_sdk" / "arch_min" / "sys_model.cpp",
         repo_root
         / "src"
         / "bsk_sdk"
@@ -107,7 +108,20 @@ def _has_any_file(path: Path) -> bool:
 
 
 def _assert_synced_artifacts(repo_root: Path) -> None:
-    """Raise :class:`RuntimeError` if any required sync artifact directories are missing or empty."""
+    """Reject missing or obsolete SDK inputs before packaging them."""
+    sdk = repo_root / "src" / "bsk_sdk"
+    arch_min = sdk / "arch_min"
+    for name in ("moduleIdGenerator.cpp", "sharedModuleIdGenerator.cpp"):
+        if (arch_min / name).exists():
+            raise RuntimeError(
+                f"Obsolete module ID generator in {arch_min}. Run python tools/sync_all.py."
+            )
+    api = sdk / "include/Basilisk/architecture/utilities/moduleIdGenerator/moduleIdApi.h"
+    if (arch_min / "sys_model.cpp").is_file() and not api.is_file():
+        raise RuntimeError(
+            "Missing moduleIdApi.h. Select a Basilisk checkout with the v1 module ID capsule "
+            "and run python tools/sync_all.py --basilisk-root <checkout>."
+        )
     missing = [p for p in _required_sync_paths(repo_root) if not _has_any_file(p)]
     missing += [p for p in _required_sync_files(repo_root) if not p.exists()]
     if not missing:
