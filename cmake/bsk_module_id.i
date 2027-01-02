@@ -88,7 +88,8 @@ int64_t ModuleIdGenerator::checkoutModuleID() noexcept
 
 %init %{
 {
-    // Also support direct imports of native modules without a Python proxy.
+    // Check the allocator used during library loading against the Python API.
+    // A late retry cannot repair IDs already captured by static constructors.
     PyObject* ids = PyImport_ImportModule("Basilisk.architecture.moduleIdGenerator");
     if (!ids) {
         return -1;

@@ -221,6 +221,16 @@ function(_bsk_configure_swig_target target_name output_dir link_libs extra_inclu
       RUNTIME_OUTPUT_DIRECTORY_${_cfg} "${output_dir}"
     )
   endforeach()
+
+  if("bsk::sdk_runtime" IN_LIST link_libs)
+    # Python checks a package before a same-named extension. Keep the native
+    # filename and PyInit symbol intact, including for SWIG -noproxy builds.
+    set(_native_name "$<TARGET_FILE_PREFIX:${target_name}>$<TARGET_FILE_BASE_NAME:${target_name}>")
+    file(GENERATE
+      OUTPUT "$<TARGET_FILE_DIR:${target_name}>/${_native_name}/__init__.py"
+      INPUT "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/bsk_native_import.py.in"
+    )
+  endif()
 endfunction()
 
 # Pip-installed SWIG detection and runtime-version validation
