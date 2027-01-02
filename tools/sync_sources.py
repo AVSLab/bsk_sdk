@@ -33,8 +33,7 @@ This complements sync_headers.py:
 - sync_sources.py vendors architecture utility sources into:
     sdk/src/bsk_sdk/arch_utilities/...
 
-These files are compiled by the bsk-sdk CMake project so extension authors do not
-have to compile them in every extension.
+The SDK CMake helpers compile these files when building an extension.
 """
 
 from __future__ import annotations
@@ -52,10 +51,6 @@ SDK_ARCH_UTILITIES_ROOT = SDK_REPO_ROOT / "src" / "bsk_sdk" / "arch_utilities"
 
 ARCH_MIN_FILES: list[tuple[str, str]] = [
     ("architecture/_GeneralModuleFiles/sys_model.cpp", "sys_model.cpp"),
-    (
-        "architecture/utilities/moduleIdGenerator/moduleIdGenerator.cpp",
-        "moduleIdGenerator.cpp",
-    ),
 ]
 
 UTILITY_SOURCE_SUFFIXES = {".c", ".cpp"}
@@ -63,6 +58,7 @@ EXCLUDED_UTILITY_SOURCES = {
     # Depends on cfitsio/fitsio.h. Keep the SDK self-contained.
     "haslamBackgroundRadiation.cpp",
 }
+
 
 def main() -> None:
     ap = argparse.ArgumentParser(

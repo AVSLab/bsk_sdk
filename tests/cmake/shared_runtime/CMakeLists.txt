@@ -41,8 +41,11 @@ file(MAKE_DIRECTORY
   "${_fixture_root}/consumers"
   "${BSK_SDK_MSG_AUTOSOURCE_DIR}"
 )
-file(WRITE "${BSK_SDK_ARCH_MIN_DIR}/arch_min.cpp"
+file(WRITE "${BSK_SDK_ARCH_MIN_DIR}/sys_model.cpp"
   "int bsk_sdk_test_arch_min(void) { return 1; }\n")
+foreach(_stale moduleIdGenerator sharedModuleIdGenerator)
+  file(WRITE "${BSK_SDK_ARCH_MIN_DIR}/${_stale}.cpp" "#error Stale generator selected\n")
+endforeach()
 file(WRITE "${BSK_SDK_ARCH_UTILITIES_DIR}/arch_utility.c"
   "#if !defined(__STDC_VERSION__) || __STDC_VERSION__ < 201112L\n"
   "#error The SDK runtime must compile as C11 or newer\n"
@@ -247,7 +250,7 @@ endif()
 
 get_target_property(_runtime_sources bsk_sdk_runtime_static SOURCES)
 set(_expected_sources
-  "${BSK_SDK_ARCH_MIN_DIR}/arch_min.cpp"
+  "${BSK_SDK_ARCH_MIN_DIR}/sys_model.cpp"
   "${BSK_SDK_ARCH_UTILITIES_DIR}/arch_utility.c"
   "${BSK_SDK_RUNTIME_MIN_DIR}/runtime_min.cpp"
   "${BSK_SDK_C_MSG_INTERFACE_DIR}/BuiltInMsg_C.cpp"

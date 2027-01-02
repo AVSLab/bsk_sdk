@@ -276,7 +276,7 @@ function(bsk_generate_messages)
     set_source_files_properties("${_i_out}" PROPERTIES GENERATED TRUE)
     set_property(SOURCE "${_i_out}" PROPERTY CPLUSPLUS ON)
     set_property(SOURCE "${_i_out}" PROPERTY USE_TARGET_INCLUDE_DIRECTORIES TRUE)
-    set_property(SOURCE "${_i_out}" PROPERTY SWIG_FLAGS ${_swig_flags})
+    _bsk_set_swig_flags("${_i_out}" "${BSK_TARGET_LINK_LIBS}" ${_swig_flags})
 
     swig_add_library(
       ${_payload_name}

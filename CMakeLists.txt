@@ -81,11 +81,8 @@ install(
 )
 
 install(
-  DIRECTORY "${BSK_ARCH_MIN_SRC_DIR}/"
+  FILES "${BSK_ARCH_MIN_SRC_DIR}/sys_model.cpp"
   DESTINATION "arch_min"
-  FILES_MATCHING
-    PATTERN "*.c"
-    PATTERN "*.cpp"
 )
 
 install(
@@ -156,6 +153,7 @@ install(
 install(
   FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/cmake/bsk_add_swig_module.cmake"
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/bsk_module_id.i"
     "${CMAKE_CURRENT_SOURCE_DIR}/cmake/bsk_eigen_version_check.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/cmake/bsk_add_python_module.cmake"
     "${CMAKE_CURRENT_SOURCE_DIR}/cmake/bsk_generate_messages.cmake"
