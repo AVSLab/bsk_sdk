@@ -134,11 +134,13 @@ function(_bsk_resolve_sdk_sources out_link_libs)
      AND DEFINED BSK_SDK_RUNTIME_MIN_DIR    AND EXISTS "${BSK_SDK_RUNTIME_MIN_DIR}")
 
     if(NOT TARGET bsk_sdk_runtime_static)
+      # An in-place SDK upgrade can leave old generator sources behind. Never
+      # allow the static linker to select a private counter from the archive.
       file(GLOB _srcs
-        "${BSK_SDK_ARCH_MIN_DIR}/*.c"        "${BSK_SDK_ARCH_MIN_DIR}/*.cpp"
         "${BSK_SDK_ARCH_UTILITIES_DIR}/*.c"  "${BSK_SDK_ARCH_UTILITIES_DIR}/*.cpp"
         "${BSK_SDK_RUNTIME_MIN_DIR}/*.c"     "${BSK_SDK_RUNTIME_MIN_DIR}/*.cpp"
       )
+      list(APPEND _srcs "${BSK_SDK_ARCH_MIN_DIR}/sys_model.cpp")
 
       if(DEFINED BSK_SDK_C_MSG_INTERFACE_DIR AND EXISTS "${BSK_SDK_C_MSG_INTERFACE_DIR}")
         file(GLOB _c_msg_srcs "${BSK_SDK_C_MSG_INTERFACE_DIR}/*.cpp")
@@ -167,6 +169,18 @@ function(_bsk_resolve_sdk_sources out_link_libs)
     _bsk_resolve_basilisk_libs(_libs)
     set(${out_link_libs} "${_libs}" PARENT_SCOPE)
   endif()
+endfunction()
+
+# Keep mandatory bindings on the input, independent of consumer target options.
+# The flags used by the message metadata parser must remain valid Clang flags.
+function(_bsk_set_swig_flags interface link_libs)
+  set(_flags ${ARGN})
+  if("bsk::sdk_runtime" IN_LIST link_libs)
+    set(_binding "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/bsk_module_id.i")
+    list(APPEND _flags "-l${_binding}")
+    set_property(SOURCE "${interface}" APPEND PROPERTY DEPENDS "${_binding}")
+  endif()
+  set_property(SOURCE "${interface}" PROPERTY SWIG_FLAGS ${_flags})
 endfunction()
 
 # Apply the standard include directories, link libraries, PIC flag, and
@@ -347,6 +361,7 @@ function(bsk_add_swig_module)
 
   # SWIG uses the first declaration it sees. Read imported payloads before
   # the extension interface so a later %include cannot create a second proxy.
+  get_property(_source_flags SOURCE "${BSK_INTERFACE}" PROPERTY SWIG_FLAGS)
   get_property(_BSK_MESSAGE_IMPORTS GLOBAL PROPERTY BSK_SDK_MESSAGE_IMPORTS)
   if(_BSK_MESSAGE_IMPORTS)
     # Track headers read via %include in the consumer's interface. Explicit
@@ -380,15 +395,14 @@ function(bsk_add_swig_module)
         set_property(SOURCE "${BSK_INTERFACE}" PROPERTY ${_property} "${_value}")
       endif()
     endforeach()
-    get_property(_source_flags SOURCE "${_source}" PROPERTY SWIG_FLAGS)
-    list(APPEND _swig_flags "-I${_source_dir}" ${_source_flags})
+    list(APPEND _swig_flags "-I${_source_dir}")
     set_property(SOURCE "${BSK_INTERFACE}" APPEND PROPERTY DEPENDS
                  "${_source}" ${_BSK_MESSAGE_HEADERS})
   endif()
 
   set_property(SOURCE "${BSK_INTERFACE}" PROPERTY CPLUSPLUS ON)
   set_property(SOURCE "${BSK_INTERFACE}" PROPERTY USE_TARGET_INCLUDE_DIRECTORIES TRUE)
-  set_property(SOURCE "${BSK_INTERFACE}" PROPERTY SWIG_FLAGS ${_swig_flags})
+  _bsk_set_swig_flags("${BSK_INTERFACE}" "${BSK_LINK_LIBS}" ${_swig_flags} ${_source_flags})
 
   swig_add_library(
     ${BSK_TARGET}

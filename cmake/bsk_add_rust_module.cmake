@@ -291,7 +291,7 @@ function(bsk_add_rust_module)
     list(APPEND BSK_INCLUDE_DIRS "${_include_root}")
   endforeach()
   _bsk_collect_swig_flags(_swig_flags)
-  set_property(SOURCE "${_rust_interface}" PROPERTY SWIG_FLAGS ${_swig_flags})
+  _bsk_set_swig_flags("${_rust_interface}" "${_sdk_runtime}" ${_swig_flags})
 
   set(_wrapper_dir "${_artifact_root}/swig/${BSK_TARGET}")
   file(MAKE_DIRECTORY "${_wrapper_dir}")
