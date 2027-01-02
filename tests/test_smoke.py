@@ -85,6 +85,7 @@ def test_cmake_config_files_present() -> None:
     assert (config_dir / "bsk-sdkConfig.cmake").exists()
     assert (config_dir / "bsk-sdkConfigVersion.cmake").exists()
     assert (config_dir / "bsk_add_swig_module.cmake").exists()
+    assert (config_dir / "bsk_module_id.i").is_file()
     assert (config_dir / "bsk_eigen_version_check.cpp").is_file()
     assert (config_dir / "bsk_add_python_module.cmake").exists()
     assert (config_dir / "bsk_generate_messages.cmake").exists()
@@ -100,6 +101,16 @@ def test_sdk_source_dirs_exist() -> None:
     for d in ("arch_min", "arch_utilities", "runtime_min"):
         assert (root / d).is_dir(), f"SDK source dir missing: {d}"
         assert any((root / d).iterdir()), f"SDK source dir is empty: {d}"
+
+
+def test_sdk_borrows_core_id_generator() -> None:
+    """The installed runtime cannot create a private module ID sequence."""
+    root = Path(bsk_sdk.package_root())
+    assert (root / "include/Basilisk/architecture/utilities/moduleIdGenerator/moduleIdApi.h").is_file()
+    runtime = root / "arch_min"
+    assert not (runtime / "moduleIdGenerator.cpp").exists()
+    assert not (runtime / "sharedModuleIdGenerator.cpp").exists()
+    assert (runtime / "sys_model.cpp").is_file()
 
 
 def test_builtin_c_msg_interfaces_present() -> None:
