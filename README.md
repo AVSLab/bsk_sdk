@@ -42,6 +42,16 @@ utility headers are available at their standard paths, for example:
 #include "architecture/utilities/orbitalMotion.h"
 ```
 
+Native models and message recorders receive a unique positive `moduleID` at
+construction, including across threads and independently built wheels. The
+SDK automatically binds to Basilisk's thread-safe allocator through a versioned
+Python capsule at import. Model construction then runs entirely in native code.
+
+For extension ABI 4, upgrade Basilisk and rebuild each native extension and
+message wheel with the matching SDK. An incompatible allocator raises
+`ImportError` when the extension loads. Simulation scripts and extension
+build files need no changes.
+
 C modules can include built-in message C interfaces at the same paths used by
 Basilisk modules:
 
@@ -180,9 +190,8 @@ must be unique across Basilisk and all extensions in the process because SWIG
 and Numba use the native names. If multiple wheels use the same message,
 have them import its owner.
 
-When identifying a message writer in logs, use a distinct `ModelTag` for each
-module. Separately linked extension modules can assign the same numeric
-`moduleID` because each native library has its own ID generator.
+After a message has been written, the reader's `moduleID()` identifies its
+last writer. Use a distinct `ModelTag` for each module to make logs easier to read.
 
 ## Rust modules
 
