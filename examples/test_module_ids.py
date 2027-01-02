@@ -105,7 +105,10 @@ def test_early_and_concurrent_construction(tmp_path: Path) -> None:
 cmake_minimum_required(VERSION 3.26)
 project(native_ids LANGUAGES C CXX)
 find_package(bsk-sdk CONFIG REQUIRED)
-foreach(name IN ITEMS static_model init_model)
+foreach(name IN ITEMS static_model init_model native_only)
+  if(name STREQUAL "native_only")
+    list(APPEND CMAKE_SWIG_FLAGS -noproxy)
+  endif()
   set_property(SOURCE "${name}.i" PROPERTY SWIG_FLAGS "-DTEST_IDS")
   bsk_add_swig_module(TARGET ${name}
     INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/${name}.i"
@@ -153,7 +156,8 @@ static int64_t initialID;
 int64_t earlyID() { return initialID; }
 %}
 """
-    for name, body in (("static_model", static_model), ("init_model", init_model)):
+    modules = {"static_model": static_model, "init_model": init_model, "native_only": static_model}
+    for name, body in modules.items():
         (tmp_path / f"{name}.i").write_text(
             f"%module {name}\n{interface}{body}", encoding="utf-8"
         )
@@ -168,6 +172,38 @@ int64_t earlyID() { return initialID; }
         check=True,
     )
     subprocess.run(["cmake", "--build", str(build), "--config", "Release"], check=True)
+
+    # Import each native module in a fresh process, before its Python proxy loads core.
+    direct = """
+import importlib
+import sys
+from importlib.machinery import ExtensionFileLoader
+
+assert "Basilisk.architecture._moduleIdGenerator" not in sys.modules
+native = importlib.import_module(sys.argv[1])
+assert isinstance(native.__loader__, ExtensionFileLoader)
+assert native is sys.modules[sys.argv[1]]
+early = native.earlyID()
+from Basilisk.architecture import moduleIdGenerator
+
+generator = moduleIdGenerator.ModuleIdGenerator.GetInstance()
+before = generator.checkoutModuleID()
+native.construct(1)
+after = generator.checkoutModuleID()
+assert 0 < early < before < native.recorded(0) < after
+assert importlib.reload(native) is native
+assert native.earlyID() == early
+assert isinstance(native.__loader__, ExtensionFileLoader)
+assert native.__file__ == native.__spec__.origin
+assert not hasattr(native, "__path__")
+if len(sys.argv) > 2:
+    proxy = importlib.import_module(sys.argv[2])
+    assert getattr(proxy, sys.argv[1]) is native
+    assert proxy.earlyID() == early
+"""
+    for name in modules:
+        args = [name] if name == "native_only" else ["_" + name, name]
+        subprocess.run([sys.executable, "-c", direct, *args], cwd=build / "python", check=True)
 
     # A crash during dlopen or an earlier %init must fail the test in isolation.
     invalid = """
@@ -184,7 +220,7 @@ moduleIdGenerator._C_API_v1 = original
 module = importlib.import_module(sys.argv[1])
 assert 0 < module.earlyID() < moduleIdGenerator.ModuleIdGenerator.GetInstance().checkoutModuleID()
 """
-    for name in ("static_model", "init_model"):
+    for name in modules:
         subprocess.run(
             [sys.executable, "-c", invalid, name], cwd=build / "python", check=True
         )

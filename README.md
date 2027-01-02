@@ -47,6 +47,14 @@ construction, including across threads and independently built wheels. The
 SDK automatically binds to Basilisk's thread-safe allocator through a versioned
 Python capsule at import. Model construction then runs entirely in native code.
 
+Direct imports of native modules also load the allocator before C++ static
+constructors and SWIG initialization run. The SDK generates a small Python
+package beside each native binary for this purpose. If you package build
+outputs manually, include the matching directory (for example,
+`_myExtension/__init__.py` alongside `_myExtension.so` or `_myExtension.pyd`).
+This also applies to SWIG `-noproxy` builds. If you load a binary directly
+by file path, run `from Basilisk.architecture import moduleIdGenerator` first.
+
 For extension ABI 4, upgrade Basilisk and rebuild each native extension and
 message wheel with the matching SDK. An incompatible allocator raises
 `ImportError` when the extension loads. Simulation scripts and extension

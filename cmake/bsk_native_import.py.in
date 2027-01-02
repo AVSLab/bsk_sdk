@@ -1,0 +1,44 @@
+# ISC License
+#
+# Copyright (c) 2027, Autonomous Vehicle Systems Lab, University of Colorado at Boulder
+#
+# Permission to use, copy, modify, and/or distribute this software for any
+# purpose with or without fee is hereby granted, provided that the above
+# copyright notice and this permission notice appear in all copies.
+#
+# THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+# WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+# MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+# ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+# WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+# ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+# OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+# importlib.reload() finds this package again and resets the native module's
+# metadata. Restore it without running SWIG initialization a second time.
+if "_bsk_native_spec" in globals():
+    __spec__ = _bsk_native_spec
+    __loader__ = __spec__.loader
+    __package__ = __spec__.parent
+    __file__ = __spec__.origin
+    globals().pop("__cached__", None)
+    del __path__
+else:
+    import sys
+    from importlib.machinery import EXTENSION_SUFFIXES, ExtensionFileLoader, FileFinder
+    from importlib.util import module_from_spec
+    from pathlib import Path
+
+    # The allocator must be available before module_from_spec opens the
+    # library and runs static constructors, even when there is no SWIG proxy.
+    from Basilisk.architecture import moduleIdGenerator
+
+    # Bypass this package and load the adjacent binary under its original name.
+    finder = FileFinder(str(Path(__file__).parent.parent), (ExtensionFileLoader, EXTENSION_SUFFIXES))
+    spec = finder.find_spec(__name__)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Missing native extension for {__name__}")
+    native = module_from_spec(spec)
+    spec.loader.exec_module(native)
+    native._bsk_native_spec = spec
+    sys.modules[__name__] = native
