@@ -57,6 +57,7 @@ guidance = Guidance()
 guidance.sensorInMsg.subscribeTo(sensor.sensorOutMsg)
 sensor.UpdateState(0)  # [ns]
 assert guidance.sensorInMsg.isSubscribedTo(sensor.sensorOutMsg)
+assert guidance.sensorInMsg.moduleID() == sensor.moduleID != guidance.moduleID
 assert type(sensor.sensorOutMsg) is messaging.CompanySensorMsg
 assert type(guidance.sensorInMsg) is messaging.CompanySensorMsgReader
 assert type(sensor.sensorOutMsg.read()) is messaging.CompanySensorMsgPayload

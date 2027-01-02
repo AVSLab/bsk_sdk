@@ -22,6 +22,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from importlib.util import find_spec
 from pathlib import Path
 from zipfile import ZipFile
@@ -62,7 +63,7 @@ def _install(project: Path, target: Path) -> None:
 
 
 def test_incremental_consumer_build(tmp_path: Path) -> None:
-    """A header edit must regenerate Python bindings even with a nested import."""
+    """Rebuild a nested consumer and check IDs captured during native construction."""
     if find_spec("common_messages") is None:
         pytest.skip("Install the shared-message example wheels first")
     import bsk_sdk
@@ -94,19 +95,36 @@ def test_incremental_consumer_build(tmp_path: Path) -> None:
     subprocess.run(command, check=True)
     shutil.copy(project / "company_gnc/__init__.py", output / "company_gnc")
     wrapper = output / "company_gnc/guidance.py"
-    assert "sampleCount" not in wrapper.read_text(encoding="utf-8")
+    assert "constructorID" not in wrapper.read_text(encoding="utf-8")
 
+    # Some versions of Make compare timestamps at whole-second resolution.
+    if int(wrapper.stat().st_mtime) == int(time.time()):
+        time.sleep(1)  # [s]
     header = project / "guidance/guidance.h"
+    # A Python-side reassignment would miss both of these IDs.
+    fields = """private:
+    SysModel child;
+public:
+    const int64_t constructorID = this->moduleID;
+    const int64_t childID = this->child.moduleID;
+"""
     header.write_text(
-        header.read_text(encoding="utf-8").replace("public:", "public:\n    int sampleCount = 0;"),
+        header.read_text(encoding="utf-8").replace("public:", fields),
         encoding="utf-8",
     )
     subprocess.run(command, check=True)
+    check = """
+from Basilisk.architecture import cSysModel
+from company_gnc import Guidance
+
+before = cSysModel.SysModel()
+model = Guidance()
+after = cSysModel.SysModel()
+assert model.constructorID == model.moduleID
+assert before.moduleID < model.moduleID < model.childID < after.moduleID
+"""
     subprocess.run(
-        [
-            sys.executable, "-c",
-            "from company_gnc import Guidance; assert Guidance().sampleCount == 0",
-        ],
+        [sys.executable, "-c", check],
         cwd=output,
         check=True,
     )
